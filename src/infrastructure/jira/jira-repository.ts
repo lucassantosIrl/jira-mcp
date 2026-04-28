@@ -1,8 +1,10 @@
 import type { AxiosInstance } from 'axios';
 import { JiraApiError } from '../../domain/errors/jira-api.error.js';
+import type { JiraUser } from '../../domain/entities/jira-user.entity.js';
 import type { WorklogEntry } from '../../domain/entities/worklog.entity.js';
 import type { IJiraRepository, GetWorklogsParams } from '../../application/ports/jira-repository.port.js';
 import { runWithConcurrency } from '../concurrency/run-with-concurrency.js';
+import type { JiraMyselfResponseDto } from './dto/jira-myself-response.dto.js';
 import type { JiraSearchRequestDto, JiraSearchResponseDto } from './dto/jira-search-response.dto.js';
 import type { JiraWorklogResponseDto } from './dto/jira-worklog-response.dto.js';
 
@@ -48,6 +50,10 @@ export class JiraRepository implements IJiraRepository {
       .filter((entry) => entry.accountId === params.accountId);
   }
 
+  async getMyself(): Promise<JiraUser> {
+    return this.get<JiraMyselfResponseDto>('/rest/api/3/myself');
+  }
+
   private async fetchIssuesByWorklogAuthor(
     params: GetWorklogsParams,
   ): Promise<Array<{ key: string; summary: string }>> {
@@ -56,16 +62,16 @@ export class JiraRepository implements IJiraRepository {
       `worklogDate >= "${params.startDate}"`,
       `worklogDate <= "${params.endDate}"`,
     ].join(' AND ');
-    jql += ' ORDER BY worklogDate ASC ';
 
     const issues: Array<{ key: string; summary: string }> = [];
     let nextPageToken: string | undefined;
+    let isLast = false;
 
     do {
       const body: JiraSearchRequestDto = {
         jql,
         maxResults: this.searchPageSize,
-        fields: ['key', 'summary'],
+        fields: ['summary'],
         ...(nextPageToken ? { nextPageToken } : {}),
       };
 
@@ -82,7 +88,8 @@ export class JiraRepository implements IJiraRepository {
       }
 
       nextPageToken = response.nextPageToken;
-    } while (nextPageToken);
+      isLast = response.isLast ?? !nextPageToken;
+    } while (!isLast && Boolean(nextPageToken));
 
     return issues;
   }
@@ -130,7 +137,7 @@ export class JiraRepository implements IJiraRepository {
       const response = await this.httpClient.post<TResponse>(path, body);
       return response.data;
     } catch (error) {
-      throw this.wrapError(error, `POST ${path}`);
+      throw this.wrapError(error, `POST ${path}`, body);
     }
   }
 
@@ -139,16 +146,18 @@ export class JiraRepository implements IJiraRepository {
       const response = await this.httpClient.get<TResponse>(path, { params });
       return response.data;
     } catch (error) {
-      throw this.wrapError(error, `GET ${path}`);
+      throw this.wrapError(error, `GET ${path}`, params);
     }
   }
 
-  private wrapError(error: unknown, context: string): JiraApiError {
+  private wrapError(error: unknown, context: string, requestData?: unknown): JiraApiError {
     if (error instanceof JiraApiError) return error;
 
     if (this.isAxiosError(error)) {
       const status = error.response?.status;
-      const message = `Jira API request failed [${context}]: ${error.message}`;
+      const detailsText = this.extractJiraErrorDetails(error.response?.data);
+      const requestDataText = this.serializeForError(requestData);
+      const message = `Jira API request failed [${context}]: ${error.message}${requestDataText ? ` | RequestData: ${requestDataText}` : ''}${detailsText ? ` | Jira: ${detailsText}` : ''}`;
       return new JiraApiError(message, status, error.response?.data);
     }
 
@@ -166,6 +175,39 @@ export class JiraRepository implements IJiraRepository {
       'isAxiosError' in error &&
       (error as { isAxiosError: unknown }).isAxiosError === true
     );
+  }
+
+  private extractJiraErrorDetails(data: unknown): string {
+    if (!data || typeof data !== 'object') return '';
+
+    const payload = data as {
+      errorMessages?: unknown;
+      errors?: unknown;
+    };
+
+    const messages = Array.isArray(payload.errorMessages)
+      ? payload.errorMessages.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      : [];
+
+    const fieldErrors =
+      payload.errors && typeof payload.errors === 'object'
+        ? Object.entries(payload.errors as Record<string, unknown>)
+            .filter(([, value]) => typeof value === 'string' && value.trim().length > 0)
+            .map(([field, value]) => `${field}: ${value as string}`)
+        : [];
+
+    return [...messages, ...fieldErrors].join(' | ');
+  }
+
+  private serializeForError(value: unknown): string {
+    if (value === undefined) return '';
+
+    try {
+      const serialized = JSON.stringify(value);
+      return serialized.length <= 2000 ? serialized : `${serialized.slice(0, 2000)}...<truncated>`;
+    } catch {
+      return '[unserializable-request-data]';
+    }
   }
 
   /** Converts YYYY-MM-DD to Unix timestamp (ms) at 00:00:00.000 local time */

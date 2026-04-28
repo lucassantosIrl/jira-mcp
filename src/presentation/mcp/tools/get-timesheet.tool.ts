@@ -4,6 +4,8 @@ import { InvalidWeekStartDateError } from '../../../domain/errors/invalid-week-s
 import { JiraApiError } from '../../../domain/errors/jira-api.error.js';
 import type { GetWeeklyTimesheetUseCase } from '../../../application/use-cases/get-weekly-timesheet/get-weekly-timesheet.use-case.js';
 
+export const GET_TIMESHEET_TOOL_NAME = 'get_timesheet';
+
 export const GetTimesheetInputSchema = z.object({
   accountId: z
     .string({ required_error: 'accountId is required', invalid_type_error: 'accountId must be a string' })
@@ -16,7 +18,7 @@ export const GetTimesheetInputSchema = z.object({
 export type GetTimesheetInput = z.infer<typeof GetTimesheetInputSchema>;
 
 export const GET_TIMESHEET_TOOL_DEFINITION: Tool = {
-  name: 'get_timesheet',
+  name: GET_TIMESHEET_TOOL_NAME,
   description:
     'Returns all time entries (worklogs) logged by a Jira user for a specific week. ' +
     'The weekStartDate must be a Sunday (first day of the week) in YYYY-MM-DD format.',

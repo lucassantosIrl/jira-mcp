@@ -8,15 +8,12 @@ export interface JiraIssueDto {
 
 export interface JiraSearchResponseDto {
   issues: JiraIssueDto[];
-  total: number;
-  startAt: number;
-  maxResults: number;
+  isLast?: boolean;
   nextPageToken?: string;
 }
 
 export interface JiraSearchRequestDto {
   jql: string;
-  startAt?: number;
   maxResults?: number;
   nextPageToken?: string;
   fields?: string[];

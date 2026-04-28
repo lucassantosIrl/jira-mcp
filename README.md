@@ -7,10 +7,11 @@ A **Model Context Protocol (MCP) Server** built with Node.js + TypeScript that e
 ## Features
 
 - Exposes a `get_timesheet` MCP tool for AI consumption
+- Exposes a `get_myself` MCP tool to fetch the authenticated Jira user profile
 - Returns all worklogs for a user within a specific week
 - Validates that `weekStartDate` is always a **Sunday** (first day of the week)
 - Clean Architecture — domain, application, infrastructure, presentation layers fully separated
-- Pagination with `nextPageToken` for Jira search
+- Pagination with `nextPageToken` for Jira enhanced search (`/search/jql`)
 - Concurrency-limited worklog fetching (configurable worker pool)
 - Exponential backoff retry on transient Jira API errors
 - Full Vitest test suite
@@ -163,6 +164,51 @@ If you pass a date that is **not a Sunday**, the tool returns:
 ```json
 {
   "error": "Invalid weekStartDate. The provided date must be the first date of the week."
+}
+```
+
+---
+
+## MCP Tool: `get_myself`
+
+Returns the currently authenticated Jira user profile (`/rest/api/3/myself`), useful for AI flows that need:
+
+- `accountId`
+- `emailAddress`
+- `displayName`
+- timezone/locale and other identity fields
+
+### Input
+
+This tool does not require input.
+
+### Example Input
+
+```json
+{}
+```
+
+### Example Output
+
+```json
+{
+  "self": "https://your-domain.atlassian.net/rest/api/3/user?accountId=712020:b4c80cfa-d70b-4b99-8836-4e5454fd14c3",
+  "accountId": "712020:b4c80cfa-d70b-4b99-8836-4e5454fd14c3",
+  "accountType": "atlassian",
+  "emailAddress": "user@example.com",
+  "displayName": "Lucas Santos",
+  "active": true,
+  "timeZone": "America/Porto_Velho",
+  "locale": "pt_BR",
+  "groups": {
+    "size": 3,
+    "items": []
+  },
+  "applicationRoles": {
+    "size": 1,
+    "items": []
+  },
+  "expand": "groups,applicationRoles"
 }
 ```
 
